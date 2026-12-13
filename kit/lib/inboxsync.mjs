@@ -170,13 +170,22 @@ export function bodyOf(payload) {
   return html ? tidyText(htmlToText(html)) : ''
 }
 
+const REPLY_ATTRIBUTION = /^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/
+
 /** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", "> " lines, Outlook's "From:" block). */
 export function stripQuoted(text) {
   const lines = String(text).split('\n')
   const out = []
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
-    if (/^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/.test(l)) break
+    if (REPLY_ATTRIBUTION.test(l)) break
+    // Gmail can wrap the attribution onto a second line. Require a mailbox or a clock time
+    // so that two lines of ordinary prose ending in "wrote:" aren't mistaken for a header.
+    const next = lines[i + 1]?.trim()
+    if (/^\s*(On|Am) /.test(l) && next && !next.startsWith('>') && l.length + next.length <= 420) {
+      const folded = `${l.trimEnd()} ${next}`
+      if (REPLY_ATTRIBUTION.test(folded) && (/<\s*[^<>\s@]+@[^<>\s@]+\s*>/.test(folded) || /\b\d{1,2}:\d{2}\b/.test(folded))) break
+    }
     if (/^\s*-{2,}\s*(Original Message|Ursprüngliche Nachricht)\s*-{2,}/i.test(l)) break
     if (/^\s*(From|Von):\s/.test(l) && /^\s*(Sent|Gesendet|Date|Datum):\s/.test(lines[i + 1] ?? '')) break
     if (/^\s*>/.test(l)) continue

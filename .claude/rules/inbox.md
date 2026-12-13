@@ -23,6 +23,7 @@ The Inbox (docs/inbox.md): every message other people send the person, in one li
 New mail uses the same recipient separators for address parsing, contact suggestions and validation (`splitAddressList` in `web/mailview.ts`). A comma inside a quoted display name stays part of that recipient, including while the name is still being typed.
 
 Gmail gives each mail part's own bytes: a text part reads in the charset its Content-Type names (`partText` in `kit/lib/inboxsync.mjs`), UTF-8 when it names none or one the runtime does not know.
+Gmail can fold an English or German reply attribution across two lines. Strip it when it has a mailbox or clock time; leave ordinary reply text intact.
 
 Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
 

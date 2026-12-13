@@ -32,6 +32,23 @@ test('parseAddress and stripQuoted', () => {
   assert.equal(s.stripQuoted('a\n> quoted\nb'), 'a\nb')
 })
 
+test('stripQuoted removes a Gmail reply header wrapped across two lines', () => {
+  assert.equal(s.stripQuoted('Thanks, that works.\n\nOn Tue, Nov 18, 2026 at 10:15 AM Jane Weber <jane.weber@example.com>\nwrote:\n\n> Does Thursday work?'), 'Thanks, that works.')
+  assert.equal(s.stripQuoted('Passt.\r\n\r\nAm 18.11.2026 um 10:15 schrieb Jane Weber <\r\n  jane.weber@example.com>:\r\n\r\n> Geht Donnerstag?'), 'Passt.')
+  assert.equal(s.stripQuoted('Confirmed.\n\nOn Tue, Nov 18, 2026 at 10:15 AM Jane <jane@example.com>\nwrote:'), 'Confirmed.')
+})
+
+test('stripQuoted keeps prose and does not join across paragraphs or quoted lines', () => {
+  assert.equal(s.stripQuoted('On the whiteboard I\nwrote:\nKeep this sentence.'), 'On the whiteboard I\nwrote:\nKeep this sentence.')
+  assert.equal(s.stripQuoted('On the whiteboard I\n\nwrote:\n> an example\nKeep this sentence.'), 'On the whiteboard I\n\nwrote:\nKeep this sentence.')
+  assert.equal(s.stripQuoted('On the whiteboard I\n> wrote:\nKeep this sentence.'), 'On the whiteboard I\nKeep this sentence.')
+})
+
+test('gmailThread keeps only the new reply when the attribution wraps', () => {
+  const m = msg('m1', 'Sender <sender@example.com>', 'Agreed.\n\nOn Tue, Nov 18, 2026 at 10:15 AM Sender\nwrote:\n> Would Thursday work?')
+  assert.equal(s.gmailThread({ id: 'thread1', messages: [m] }, 'me@example.com', { any: true }).messages[0].text, 'Agreed.')
+})
+
 test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
   assert.equal(s.isAutoAddress('no_reply@example.com'), true)
 })
