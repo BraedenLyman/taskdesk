@@ -96,6 +96,7 @@ fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Serve
 const store = await import('./store.ts');
 const { send, stop, isRunning, tick } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
+const { callApi } = await import('./tools.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -175,6 +176,29 @@ test('Stop while the orchestrator decides wins: no orchestrator turn, the task i
   assert.equal(turns(task.id), 1, 'no orchestrator turn');
   assert.deepEqual(store.getEvents(task.id).filter((e) => e.kind === 'orchestrator'), [], 'no orchestrator note');
   assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'activity' && e.act === 'stop' && e.text === 'Stopped').length, 1);
+});
+
+test('Archive then Undo between turns puts the task under Needs you with Resume', async () => {
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'hang');
+  const before = new Set(judgeUnits());
+  const task = newTask();
+  const ctx = { person: 'sam', actor: { kind: 'person' as const, person: 'sam' } };
+  void send(task.id, 'look at it', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the judge starts', () => judgeUnits().some((u) => !before.has(u)));
+  const unit = judgeUnits().find((u) => !before.has(u))!;
+  assert.equal(store.getTask(task.id)!.status, 'working');
+  assert.equal(isRunning(task.id), false);
+  const archived = await callApi(ctx, 'POST', `/api/tasks/${task.id}/archive`, {});
+  assert.equal(archived.status, 200, JSON.stringify(archived.body));
+  assert.equal(store.getTask(task.id)!.status, 'archived');
+  const undo = await callApi(ctx, 'POST', `/api/tasks/${task.id}/restore`, { status: 'working', pending: null, resume: false });
+  assert.equal(undo.status, 200, JSON.stringify(undo.body));
+  assert.equal(store.getTask(task.id)!.status, 'input');
+  assert.equal(store.getTask(task.id)!.pending, 'stopped');
+  assert.equal(isRunning(task.id), false);
+  assert.deepEqual(undo.body, { ok: true, status: 'input', pending: 'stopped' });
+  await until('the old judge is stopped', () => stops().includes(unit));
+  assert.equal(turns(task.id), 1, 'Undo does not start a new turn without Resume');
 });
 
 test('A plain reply that waits for a decision: the agent is sent back once to put it on a card, then the task waits', async () => {

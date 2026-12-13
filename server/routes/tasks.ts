@@ -22,7 +22,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, hasPendingWork, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName } from '../mode.ts';
@@ -1458,12 +1458,16 @@ export function register(router: Router) {
           const STATUSES = ['working', 'input', 'archived'];
           const PENDINGS = ['ask', 'done', 'reply', 'stopped', 'error', 'limit'];
           if (!STATUSES.includes(String(body.status))) return json(res, 400, { error: 'Unknown status' });
-          const pending = PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
+          // Archive can stop a judge or cancel a retry between turns without the client setting resume.
+          // If no work survives, offer Resume rather than showing an idle task in Working.
+          const interrupted = body.status === 'working' && body.resume !== true && !hasPendingWork(task);
+          const status = interrupted ? 'input' : body.status as Task['status'];
+          const pending = interrupted ? 'stopped' : PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
           if (was.status === 'archived' && body.status !== 'archived') archiveSideChats(task, false);
-          updateTask(task.id, { status: body.status as Task['status'], pending, remindAt });
+          updateTask(task.id, { status, pending, remindAt });
           if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task, true);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
@@ -1471,7 +1475,7 @@ export function register(router: Router) {
           if (body.resume === true && !isRunning(task.id)) {
             void send(task.id, `${userName()} archived this task by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system');
           }
-          return json(res, 200, { ok: true });
+          return json(res, 200, { ok: true, status, pending });
         }
         if (action === 'unremind') {
           if (task.remindAt) activity(task.id, 'unremind', 'Reminder removed', { by: byOf(ctx, task.id) });

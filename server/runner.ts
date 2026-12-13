@@ -5153,6 +5153,13 @@ export function isRunning(taskId: string) {
   return running.has(taskId);
 }
 
+/** Work can still be queued between turns even though the client does not see an active run. */
+export function hasPendingWork(task: Task): boolean {
+  const judge = judging.get(task.id);
+  return isRunning(task.id) || !!(judge && !judge.signal.aborted)
+    || crashTimers.has(task.id) || isPlacing(task.id) || !!task.macWait;
+}
+
 /** ask_user: the turn's person's question has no answer in the chat yet (asks.ts cardBeforeAnswer). True once per
  *  turn, so a card the agent really needs goes up on its second try. */
 export function askBeforeAnswer(taskId: string): boolean {

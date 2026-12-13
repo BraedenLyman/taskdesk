@@ -3125,15 +3125,21 @@ export function App() {
     // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
       if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The task is gone."));
-      const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt }, () =>
-        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy }),
-      );
+      const restoreState = { status: before.status, pending: before.pending, remindAt: before.remindAt };
+      const request = () => api.restore(before.id, { ...restoreState, resume: before.busy });
+      // Between turns, only the service knows whether an interrupted task can still make progress.
+      const p = before.status === "working" && !before.busy ? request() : mutateRef.current(before.id, restoreState, request);
       const now = tasksRef.current.find((x) => x.id === before.id);
       if (reminder && now && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
-      const back = { ...before, remindAt: before.remindAt ?? undefined } as unknown as Task;
-      setTab(before.busy ? "working" : viewOf(back, Date.now()));
       setSelected(before.id);
-      await p;
+      const restored = await p;
+      const back = {
+        ...before,
+        status: restored.status ?? before.status,
+        pending: restored.pending === undefined ? before.pending : restored.pending,
+        remindAt: before.remindAt ?? undefined,
+      };
+      setTab(before.busy ? "working" : viewOf(back, Date.now()));
     });
   }, []);
   const undo = useCallback(async () => {
