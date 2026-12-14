@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -1482,7 +1483,7 @@ struct TaskChat: View {
             } else {
                 Haptics.error()
                 repliedCards.remove(done.id)
-                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                if body["note"] != nil { Drafts.restore(id, box) }
             }
             await load()
         }
@@ -1509,7 +1510,7 @@ struct TaskChat: View {
             } else {
                 Haptics.error()
                 repliedCards.remove(done.id)
-                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                if body["note"] != nil { Drafts.restore(id, box) }
             }
             await load()
         }
@@ -1692,7 +1693,7 @@ struct TaskChat: View {
                 repliedCards.subtract(answers)
                 // Not sent: the text goes back into the box, in front of what was typed since (also when this
                 // screen is gone: the saved draft gets it).
-                if fromBox { Drafts.restore(id, boxText); draft = draft.isEmpty ? boxText : draft.contains(boxText) ? draft : boxText + "\n\n" + draft }
+                if fromBox { Drafts.restore(id, boxText) }
                 // Its quote comes back above the box too, unless another one is there by now.
                 if let sentQuote, quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) }
                 Haptics.error()
@@ -2547,13 +2548,26 @@ extension View {
     let taskId: String
     /// Off once the chat left the screen: a send that fails later puts its text back with `Drafts.restore`, and an
     /// old box must not then overwrite what the person typed in a newer copy of this chat.
-    var live = true
+    var live = true {
+        didSet { if live, !oldValue { showSavedText(Drafts.get(taskId)) } }
+    }
     @Published var text: String {
         didSet { if live, text != oldValue { Drafts.set(taskId, text) } }
     }
+    private var savedText: AnyCancellable?
     init(taskId: String) {
         self.taskId = taskId
         text = Drafts.get(taskId)
+        savedText = Drafts.changes
+            .filter { $0.taskId == taskId }
+            .sink { [weak self] change in
+                guard let self, self.live else { return }
+                self.showSavedText(change.text)
+            }
+    }
+
+    private func showSavedText(_ saved: String) {
+        if text != saved { text = saved }
     }
 }
 
@@ -2564,7 +2578,8 @@ struct DraftObserving<Content: View>: View {
     var body: some View { content() }
 }
 
-enum Drafts {
+@MainActor enum Drafts {
+    fileprivate static let changes = PassthroughSubject<(taskId: String, text: String), Never>()
     private static func key(_ taskId: String) -> String { "draft.\(taskId)" }
     static func get(_ taskId: String) -> String { UserDefaults.standard.string(forKey: key(taskId)) ?? "" }
     /// Text that was not sent goes back into the saved draft, in front of what is there (the task's screen may be closed).
@@ -2574,7 +2589,10 @@ enum Drafts {
         set(taskId, now.isEmpty ? text : text + "\n\n" + now)
     }
     static func set(_ taskId: String, _ text: String) {
+        // A box reflecting a saved change already has this value on disk; don't publish it again.
+        guard text != get(taskId) else { return }
         if text.isEmpty { UserDefaults.standard.removeObject(forKey: key(taskId)) } else { UserDefaults.standard.set(text, forKey: key(taskId)) }
+        changes.send((taskId: taskId, text: text))
     }
 }
 
