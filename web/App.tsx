@@ -6815,6 +6815,7 @@ export function App() {
       }
       }
       onShell={() => openShell()}
+      shellInPanel={devOn}
       onExport={() => void exportMarkdown(task)}
       onTogglePanel={togglePanel}
       sidePanelOpen={!!panelOpen}
